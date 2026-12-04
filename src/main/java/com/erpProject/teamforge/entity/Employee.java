@@ -11,6 +11,10 @@ public class Employee {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    
+    @ManyToOne
+    @JoinColumn(name = "manager_id")
+    private Employee manager;
 
     @Column(nullable = false)
     private String firstName;
@@ -55,4 +59,7 @@ public class Employee {
 
     public JobRole getJobRole() { return jobRole; }
     public void setJobRole(JobRole jobRole) { this.jobRole = jobRole; }
+    
+    public Employee getManager() { return manager; }
+    public void setManager(Employee manager) { this.manager = manager; }
 }

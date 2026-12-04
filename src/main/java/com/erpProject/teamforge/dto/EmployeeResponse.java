@@ -13,5 +13,7 @@ public record EmployeeResponse(
     BigDecimal salary,
     LocalDate hireDate,
     Long departmentId,
-    String departmentName
+    String departmentName,
+    Long managerId,
+    String managerName
 ) {}

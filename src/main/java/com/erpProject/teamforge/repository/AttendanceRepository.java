@@ -16,13 +16,17 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     boolean existsByEmployeeId(Long employeeId);
 
     @Query("""
-        SELECT a FROM Attendance a
-        WHERE (:employeeId IS NULL OR a.employee.id = :employeeId)
-          AND a.workDate >= :startDate
-          AND a.workDate <= :endDate
-        """)
-    Page<Attendance> search(@Param("employeeId") Long employeeId,
-                            @Param("startDate") LocalDate startDate,
-                            @Param("endDate") LocalDate endDate,
-                            Pageable pageable);
+    	    SELECT a FROM Attendance a
+    	    WHERE (:employeeId IS NULL OR a.employee.id = :employeeId)
+    	      AND a.workDate >= :startDate
+    	      AND a.workDate <= :endDate
+    	      AND (:viewerId IS NULL OR a.employee.id = :viewerId
+    	           OR (:includeReports = true AND a.employee.manager.id = :viewerId))
+    	    """)
+    	Page<Attendance> search(@Param("employeeId") Long employeeId,
+    	                        @Param("startDate") LocalDate startDate,
+    	                        @Param("endDate") LocalDate endDate,
+    	                        @Param("viewerId") Long viewerId,
+    	                        @Param("includeReports") boolean includeReports,
+    	                        Pageable pageable);
 }

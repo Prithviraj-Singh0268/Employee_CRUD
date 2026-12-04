@@ -28,11 +28,15 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
                           @Param("endDate") LocalDate endDate);
 
     @Query("""
-        SELECT l FROM LeaveRequest l
-        WHERE (:employeeId IS NULL OR l.employee.id = :employeeId)
-          AND (:status IS NULL OR l.status = :status)
-        """)
-    Page<LeaveRequest> search(@Param("employeeId") Long employeeId,
-                              @Param("status") LeaveStatus status,
-                              Pageable pageable);
+    	    SELECT l FROM LeaveRequest l
+    	    WHERE (:employeeId IS NULL OR l.employee.id = :employeeId)
+    	      AND (:status IS NULL OR l.status = :status)
+    	      AND (:viewerId IS NULL OR l.employee.id = :viewerId
+    	           OR (:includeReports = true AND l.employee.manager.id = :viewerId))
+    	    """)
+    	Page<LeaveRequest> search(@Param("employeeId") Long employeeId,
+    	                          @Param("status") LeaveStatus status,
+    	                          @Param("viewerId") Long viewerId,
+    	                          @Param("includeReports") boolean includeReports,
+    	                          Pageable pageable);
 }

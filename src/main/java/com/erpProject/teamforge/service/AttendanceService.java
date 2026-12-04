@@ -9,6 +9,7 @@ import com.erpProject.teamforge.exception.ResourceNotFoundException;
 import com.erpProject.teamforge.repository.AttendanceRepository;
 import com.erpProject.teamforge.repository.EmployeeRepository;
 import com.erpProject.teamforge.repository.LeaveRequestRepository;
+import com.erpProject.teamforge.security.AccessPolicy;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -25,17 +26,22 @@ public class AttendanceService {
     private final AttendanceRepository repository;
     private final EmployeeRepository employeeRepository;
     private final LeaveRequestRepository leaveRequestRepository;
+    private final AccessPolicy access;
 
     public AttendanceService(AttendanceRepository repository,
                              EmployeeRepository employeeRepository,
-                             LeaveRequestRepository leaveRequestRepository) {
+                             LeaveRequestRepository leaveRequestRepository,
+                             AccessPolicy access) {
         this.repository = repository;
         this.employeeRepository = employeeRepository;
         this.leaveRequestRepository = leaveRequestRepository;
+        this.access = access;
     }
 
     @Transactional
     public AttendanceResponse checkIn(Long employeeId) {
+        access.requireSelfOrAdmin(employeeId);
+
         Employee employee = employeeRepository.findById(employeeId)
             .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id " + employeeId));
 
@@ -60,6 +66,8 @@ public class AttendanceService {
 
     @Transactional
     public AttendanceResponse checkOut(Long employeeId) {
+        access.requireSelfOrAdmin(employeeId);
+
         if (!employeeRepository.existsById(employeeId)) {
             throw new ResourceNotFoundException("Employee not found with id " + employeeId);
         }
@@ -81,13 +89,18 @@ public class AttendanceService {
         if (page < 0 || size < 1 || size > 100) {
             throw new IllegalArgumentException("page must be >= 0 and size must be between 1 and 100");
         }
+        if (employeeId != null) {
+            access.requireAccess(employeeId);
+        }
+
         LocalDate end = (to != null) ? to : LocalDate.now();
         LocalDate start = (from != null) ? from : end.minusDays(30);
         if (start.isAfter(end)) {
             throw new IllegalArgumentException("'from' date cannot be after 'to' date");
         }
 
-        Page<Attendance> result = repository.search(employeeId, start, end,
+        Page<Attendance> result = repository.search(
+            employeeId, start, end, access.viewerId(), access.includeReports(),
             PageRequest.of(page, size, Sort.by("workDate").descending()));
 
         return new PageResponse<>(
@@ -97,8 +110,10 @@ public class AttendanceService {
     }
 
     public AttendanceResponse getById(Long id) {
-        return toResponse(repository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException("Attendance record not found with id " + id)));
+        Attendance attendance = repository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Attendance record not found with id " + id));
+        access.requireAccess(attendance.getEmployee().getId());
+        return toResponse(attendance);
     }
 
     private AttendanceResponse toResponse(Attendance a) {
