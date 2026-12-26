@@ -1,5 +1,6 @@
 package com.erpProject.teamforge.service;
 
+import com.erpProject.teamforge.entity.AuditAction;
 import com.erpProject.teamforge.dto.CreateUserRequest;
 import com.erpProject.teamforge.dto.UserResponse;
 import com.erpProject.teamforge.entity.AppUser;
@@ -16,17 +17,20 @@ import java.util.List;
 @Service
 public class UserService {
 
-    private final UserRepository userRepository;
-    private final EmployeeRepository employeeRepository;
-    private final PasswordEncoder passwordEncoder;
+	private final UserRepository userRepository;
+	private final EmployeeRepository employeeRepository;
+	private final PasswordEncoder passwordEncoder;
+	private final AuditService audit;
 
-    public UserService(UserRepository userRepository,
-                       EmployeeRepository employeeRepository,
-                       PasswordEncoder passwordEncoder) {
-        this.userRepository = userRepository;
-        this.employeeRepository = employeeRepository;
-        this.passwordEncoder = passwordEncoder;
-    }
+	public UserService(UserRepository userRepository,
+	                   EmployeeRepository employeeRepository,
+	                   PasswordEncoder passwordEncoder,
+	                   AuditService audit) {
+	    this.userRepository = userRepository;
+	    this.employeeRepository = employeeRepository;
+	    this.passwordEncoder = passwordEncoder;
+	    this.audit = audit;
+	}
 
     @Transactional
     public UserResponse create(CreateUserRequest req) {
@@ -55,7 +59,11 @@ public class UserService {
         user.setPasswordHash(passwordEncoder.encode(req.password()));
         user.setRole(req.role());
         user.setEmployee(employee);
-        return toResponse(userRepository.save(user));
+        AppUser saved = userRepository.save(user);
+        audit.record(AuditAction.CREATE, "User", saved.getId(),
+            "username=" + saved.getUsername() + "; role=" + saved.getRole()
+                + "; employeeId=" + (employee != null ? employee.getId() : null));
+        return toResponse(saved);
     }
 
     public List<UserResponse> getAll() {

@@ -39,6 +39,7 @@ public class SecurityConfig {
                 // accounts
                 .requestMatchers("/api/users/me").authenticated()
                 .requestMatchers("/api/users/**").hasRole("ADMIN")
+                .requestMatchers("/api/audit-logs/**").hasRole("ADMIN")
                 // reference data: everyone logged in can read, only Admin can change
                 .requestMatchers(HttpMethod.GET,
                     "/api/employees/**", "/api/departments/**", "/api/job-roles/**").authenticated()

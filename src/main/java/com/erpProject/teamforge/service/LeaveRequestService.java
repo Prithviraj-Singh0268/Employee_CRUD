@@ -3,6 +3,7 @@ package com.erpProject.teamforge.service;
 import com.erpProject.teamforge.dto.LeaveCreateRequest;
 import com.erpProject.teamforge.dto.LeaveResponse;
 import com.erpProject.teamforge.dto.PageResponse;
+import com.erpProject.teamforge.entity.AuditAction;
 import com.erpProject.teamforge.entity.Employee;
 import com.erpProject.teamforge.entity.LeaveRequest;
 import com.erpProject.teamforge.entity.LeaveStatus;
@@ -27,13 +28,16 @@ public class LeaveRequestService {
     private final LeaveRequestRepository repository;
     private final EmployeeRepository employeeRepository;
     private final AccessPolicy access;
+    private final AuditService audit;
 
     public LeaveRequestService(LeaveRequestRepository repository,
                                EmployeeRepository employeeRepository,
-                               AccessPolicy access) {
+                               AccessPolicy access,
+                               AuditService audit) {
         this.repository = repository;
         this.employeeRepository = employeeRepository;
         this.access = access;
+        this.audit = audit;
     }
 
     @Transactional
@@ -65,7 +69,12 @@ public class LeaveRequestService {
         leave.setReason(req.reason());
         leave.setStatus(LeaveStatus.PENDING);
         leave.setCreatedAt(LocalDateTime.now());
-        return toResponse(repository.save(leave));
+        LeaveRequest saved = repository.save(leave);
+
+        audit.record(AuditAction.CREATE, "LeaveRequest", saved.getId(),
+            "employeeId=" + employee.getId() + "; type=" + saved.getLeaveType()
+                + "; " + saved.getStartDate() + " to " + saved.getEndDate());
+        return toResponse(saved);
     }
 
     public PageResponse<LeaveResponse> search(Long employeeId, LeaveStatus status,
@@ -97,14 +106,16 @@ public class LeaveRequestService {
     public LeaveResponse approve(Long id) {
         LeaveRequest leave = findOrThrow(id);
         access.requireCanApprove(leave.getEmployee().getId());
-        return transition(leave, LeaveStatus.APPROVED, EnumSet.of(LeaveStatus.PENDING));
+        return transition(leave, LeaveStatus.APPROVED,
+            EnumSet.of(LeaveStatus.PENDING), AuditAction.APPROVE);
     }
 
     @Transactional
     public LeaveResponse reject(Long id) {
         LeaveRequest leave = findOrThrow(id);
         access.requireCanApprove(leave.getEmployee().getId());
-        return transition(leave, LeaveStatus.REJECTED, EnumSet.of(LeaveStatus.PENDING));
+        return transition(leave, LeaveStatus.REJECTED,
+            EnumSet.of(LeaveStatus.PENDING), AuditAction.REJECT);
     }
 
     @Transactional
@@ -112,17 +123,24 @@ public class LeaveRequestService {
         LeaveRequest leave = findOrThrow(id);
         access.requireAccess(leave.getEmployee().getId());
         return transition(leave, LeaveStatus.CANCELLED,
-            EnumSet.of(LeaveStatus.PENDING, LeaveStatus.APPROVED));
+            EnumSet.of(LeaveStatus.PENDING, LeaveStatus.APPROVED), AuditAction.CANCEL);
     }
 
     // One method enforces the state machine for all three actions
-    private LeaveResponse transition(LeaveRequest leave, LeaveStatus target, Set<LeaveStatus> allowedFrom) {
-        if (!allowedFrom.contains(leave.getStatus())) {
+    private LeaveResponse transition(LeaveRequest leave, LeaveStatus target,
+                                     Set<LeaveStatus> allowedFrom, AuditAction action) {
+        LeaveStatus previous = leave.getStatus();
+        if (!allowedFrom.contains(previous)) {
             throw new IllegalStateException(
-                "Cannot change leave from " + leave.getStatus() + " to " + target);
+                "Cannot change leave from " + previous + " to " + target);
         }
         leave.setStatus(target);
-        return toResponse(repository.save(leave));
+        LeaveRequest saved = repository.save(leave);
+
+        audit.record(action, "LeaveRequest", saved.getId(),
+            "status: " + previous + " -> " + target
+                + "; employeeId=" + saved.getEmployee().getId());
+        return toResponse(saved);
     }
 
     private LeaveRequest findOrThrow(Long id) {

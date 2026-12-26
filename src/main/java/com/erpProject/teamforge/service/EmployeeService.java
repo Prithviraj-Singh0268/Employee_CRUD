@@ -3,6 +3,7 @@ package com.erpProject.teamforge.service;
 import com.erpProject.teamforge.dto.EmployeeRequest;
 import com.erpProject.teamforge.dto.EmployeeResponse;
 import com.erpProject.teamforge.dto.PageResponse;
+import com.erpProject.teamforge.entity.AuditAction;
 import com.erpProject.teamforge.entity.Department;
 import com.erpProject.teamforge.entity.Employee;
 import com.erpProject.teamforge.entity.JobRole;
@@ -19,7 +20,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -35,6 +39,7 @@ public class EmployeeService {
     private final AttendanceRepository attendanceRepository;
     private final UserRepository userRepository;
     private final AccessPolicy access;
+    private final AuditService audit;
 
     public EmployeeService(EmployeeRepository repository,
                            DepartmentRepository departmentRepository,
@@ -42,7 +47,8 @@ public class EmployeeService {
                            LeaveRequestRepository leaveRequestRepository,
                            AttendanceRepository attendanceRepository,
                            UserRepository userRepository,
-                           AccessPolicy access) {
+                           AccessPolicy access,
+                           AuditService audit) {
         this.repository = repository;
         this.departmentRepository = departmentRepository;
         this.jobRoleRepository = jobRoleRepository;
@@ -50,15 +56,20 @@ public class EmployeeService {
         this.attendanceRepository = attendanceRepository;
         this.userRepository = userRepository;
         this.access = access;
+        this.audit = audit;
     }
 
+    @Transactional
     public EmployeeResponse create(EmployeeRequest req) {
         if (repository.existsByEmail(req.email())) {
             throw new IllegalArgumentException("Email already in use");
         }
         Employee employee = new Employee();
         applyRequest(employee, req);
-        return toResponse(repository.save(employee));
+        Employee saved = repository.save(employee);
+        audit.record(AuditAction.CREATE, "Employee", saved.getId(),
+            AuditService.describe(snapshot(saved)));
+        return toResponse(saved);
     }
 
     public PageResponse<EmployeeResponse> search(String keyword, Long departmentId,
@@ -98,15 +109,21 @@ public class EmployeeService {
         return toResponse(findOrThrow(id));
     }
 
+    @Transactional
     public EmployeeResponse update(Long id, EmployeeRequest req) {
         Employee employee = findOrThrow(id);
         if (!employee.getEmail().equals(req.email()) && repository.existsByEmail(req.email())) {
             throw new IllegalArgumentException("Email already in use");
         }
+        Map<String, Object> before = snapshot(employee);
         applyRequest(employee, req);
-        return toResponse(repository.save(employee));
+        Employee saved = repository.save(employee);
+        audit.record(AuditAction.UPDATE, "Employee", saved.getId(),
+            AuditService.diff(before, snapshot(saved)));
+        return toResponse(saved);
     }
 
+    @Transactional
     public void delete(Long id) {
         Employee employee = findOrThrow(id);
         if (leaveRequestRepository.existsByEmployeeId(id)) {
@@ -121,7 +138,9 @@ public class EmployeeService {
         if (repository.existsByManagerId(id)) {
             throw new IllegalArgumentException("Cannot delete an employee who manages other employees");
         }
+        String details = AuditService.describe(snapshot(employee));
         repository.delete(employee);
+        audit.record(AuditAction.DELETE, "Employee", id, details);
     }
 
     // --- helpers ---
@@ -189,6 +208,20 @@ public class EmployeeService {
         e.setHireDate(r.hireDate());
         e.setDepartment(findDepartment(r.departmentId()));
         e.setManager(manager);
+    }
+
+    // The fields we track for the audit log
+    private Map<String, Object> snapshot(Employee e) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("firstName", e.getFirstName());
+        m.put("lastName", e.getLastName());
+        m.put("email", e.getEmail());
+        m.put("jobRoleId", e.getJobRole() != null ? e.getJobRole().getId() : null);
+        m.put("salary", e.getSalary());
+        m.put("hireDate", e.getHireDate());
+        m.put("departmentId", e.getDepartment() != null ? e.getDepartment().getId() : null);
+        m.put("managerId", e.getManager() != null ? e.getManager().getId() : null);
+        return m;
     }
 
     private EmployeeResponse toResponse(Employee e) {
